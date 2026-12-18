@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCE Dataset Browser (Preview)</title>
+<meta name="description" content="Preview of a literature-derived magnetocaloric materials dataset: a random 40% of the measurements in each composition family, organised by composition family.">
+<style>
+/* ── tokens ──────────────────────────────────────────────────────────── */
+:root{
+  color-scheme:light;
+  --plane:#ffffff; --surface:#ffffff;
+  --ink:#000000; --ink-2:#3f3f3f; --muted:#6e6e6e;
+  --grid:#e4e4e4; --axis:#b4b4b4; --ring:rgba(0,0,0,.14);
+  --chip:#f2f2f2;
+  --s1:#1f6fb2; --s2:#c1440e; --s3:#0f8a5f; --s4:#a86a00;
+  --s5:#c2457a; --s6:#00701f; --s7:#4a3aa7; --s8:#c02f2f;
+  --ctx:rgba(0,0,0,.22);
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--plane); color:var(--ink);
+  font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+  padding-block:28px; padding-left:20px; padding-right:20px;
+}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font-size:23px;line-height:1.25;margin:0 0 4px;letter-spacing:-.01em}
+.sub{color:var(--ink-2);margin:0 0 22px;max-width:70ch}
+.notice{border-left:3px solid var(--s1);background:var(--chip);padding:10px 14px;
+  margin:-8px 0 22px;max-width:86ch;color:var(--ink-2);font-size:13px}
+.notice b{color:var(--ink)}
+h2{font-size:15px;margin:0 0 2px;letter-spacing:-.005em}
+.cap{color:var(--muted);font-size:12px;margin:0 0 14px}
+.card{background:var(--surface);border:1px solid var(--ring);border-radius:10px;
+  padding:18px;margin-bottom:18px}
+
+/* ── stat tiles ──────────────────────────────────────────────────────── */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px;margin-bottom:18px}
+.tile{background:var(--surface);border:1px solid var(--ring);border-radius:10px;padding:13px 15px}
+.tile b{display:block;font-size:25px;font-weight:600;line-height:1.15;letter-spacing:-.02em}
+.tile span{display:block;color:var(--muted);font-size:11.5px;margin-top:3px;
+  text-transform:uppercase;letter-spacing:.055em}
+
+/* ── filter row ──────────────────────────────────────────────────────── */
+.filters{background:var(--surface);border:1px solid var(--ring);border-radius:10px;
+  padding:14px 16px;margin-bottom:18px}
+.frow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.frow+.frow{margin-top:11px}
+.flabel{color:var(--muted);font-size:11.5px;text-transform:uppercase;
+  letter-spacing:.055em;margin-right:2px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--chip);
+  border:1px solid transparent;border-radius:999px;padding:5px 11px;font-size:12.5px;
+  color:var(--ink);cursor:pointer;min-height:30px;font-family:inherit}
+.chip:hover{border-color:var(--axis)}
+.chip[aria-pressed="true"]{border-color:var(--ink-2);background:var(--surface)}
+.chip .sw{width:10px;height:10px;border-radius:3px;flex:none}
+.chip .n{color:var(--muted);font-variant-numeric:tabular-nums}
+input[type=search]{flex:1;min-width:190px;background:var(--surface);color:var(--ink);
+  border:1px solid var(--axis);border-radius:7px;padding:7px 10px;font:inherit;min-height:34px}
+input[type=search]:focus-visible,.chip:focus-visible,th[tabindex]:focus-visible{
+  outline:2px solid var(--s1);outline-offset:2px}
+.hint{color:var(--muted);font-size:12px}
+
+/* ── charts ──────────────────────────────────────────────────────────── */
+.facets{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+@media(max-width:900px){.facets{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:520px){.facets{grid-template-columns:1fr}}
+.facet{border:1px solid var(--ring);border-radius:8px;padding:9px 9px 4px}
+.facet h3{font-size:12.5px;margin:0 0 1px;display:flex;align-items:center;gap:6px}
+.facet h3 .sw{width:9px;height:9px;border-radius:3px;flex:none}
+.facet p{margin:0 0 5px;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+svg{display:block;width:100%;height:auto;overflow:visible}
+/* 패널이 과하게 늘어나면 SVG 안의 글자만 커져 제목과 크기가 어긋난다 */
+.facet svg{max-width:340px;margin:0 auto}
+sub{font-size:.74em;line-height:0}
+.gl{stroke:var(--grid);stroke-width:1}
+.ax{stroke:var(--axis);stroke-width:1}
+.tk{fill:var(--muted);font-size:9.5px;font-variant-numeric:tabular-nums}
+.tkL{fill:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.alab{fill:var(--ink-2);font-size:11px}
+.blab{fill:var(--ink-2);font-size:10.5px;font-variant-numeric:tabular-nums}
+.hit{fill:transparent}
+
+/* ── tooltip ─────────────────────────────────────────────────────────── */
+#tip{position:fixed;z-index:9;pointer-events:none;opacity:0;transition:opacity .09s;
+  background:var(--surface);color:var(--ink);border:1px solid var(--ring);
+  border-radius:7px;padding:8px 10px;font-size:12px;max-width:270px;
+  box-shadow:0 4px 14px rgba(0,0,0,.14)}
+#tip b{display:block;margin-bottom:3px;font-size:12.5px}
+#tip dl{margin:0;display:grid;grid-template-columns:auto auto;gap:1px 9px}
+#tip dt{color:var(--muted)}
+#tip dd{margin:0;font-variant-numeric:tabular-nums;text-align:right}
+
+/* ── table ───────────────────────────────────────────────────────────── */
+.tscroll{overflow-x:auto;border:1px solid var(--ring);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:12.5px;min-width:860px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--grid);white-space:nowrap}
+th{position:sticky;top:0;background:var(--surface);color:var(--ink-2);font-weight:600;
+  font-size:11.5px;text-transform:uppercase;letter-spacing:.045em;cursor:pointer;user-select:none}
+th[aria-sort]{color:var(--ink)}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+td.f{display:flex;align-items:center;gap:6px;white-space:nowrap}
+td.f .sw{width:9px;height:9px;border-radius:3px;flex:none}
+tbody tr:hover{background:var(--chip)}
+a{color:var(--s1)}
+.pager{display:flex;gap:8px;align-items:center;margin-top:11px;flex-wrap:wrap}
+.pager button{background:var(--chip);color:var(--ink);border:1px solid transparent;
+  border-radius:7px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer;min-height:32px}
+.pager button:hover:not(:disabled){border-color:var(--axis)}
+.pager button:disabled{opacity:.4;cursor:default}
+footer{color:var(--muted);font-size:12px;margin-top:8px;max-width:78ch}
+footer p{margin:0 0 7px}
+.err{background:var(--surface);border:1px solid var(--ring);border-left:3px solid var(--s8);
+  border-radius:8px;padding:16px 18px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;
+  background:var(--chip);padding:1px 5px;border-radius:4px}
+@media(forced-colors:active){
+  .chip,.card,.tile,.facet,.tscroll{border:1px solid CanvasText}
+  .sw{forced-color-adjust:none}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Magnetocaloric materials — dataset browser (preview)</h1>
+<p class="sub">A literature-derived dataset of magnetocaloric measurements, extracted from
+full-text articles and organised by composition family. Each row is one
+(article, sample, applied field) measurement. Values are as reported by the
+source article; <span id="metaNote"></span></p>
+<div class="notice" id="subsetNote" role="note">
+  <b>Preview release.</b> This page shows a random 40% of the measurements in each
+  composition family. The complete dataset will be released after the accompanying
+  article is published.
+</div>
+
+<div id="app" hidden>
+  <div class="tiles" id="tiles"></div>
+
+  <div class="filters">
+    <div class="frow" id="famRow"><span class="flabel">Family</span></div>
+    <div class="frow">
+      <span class="flabel">Filter</span>
+      <button class="chip" id="fWin" aria-pressed="false">|ΔS<sub>M</sub>| ∈ [1, 20]</button>
+      <button class="chip" id="fTc" aria-pressed="false">T<sub>C</sub> reported</button>
+      <button class="chip" id="fLog" aria-pressed="true">Log |ΔS<sub>M</sub>| axis</button>
+      <input type="search" id="q" placeholder="Search composition, sample or article DOI…"
+             aria-label="Search composition, sample or article DOI">
+    </div>
+    <div class="frow"><span class="hint" id="count"></span></div>
+  </div>
+
+  <section class="card">
+    <h2>Entropy change against transition temperature, by family</h2>
+    <p class="cap" id="scatCap"></p>
+    <div id="scatter"></div>
+  </section>
+
+  <section class="card">
+    <h2>Applied field</h2>
+    <p class="cap">Number of measurements reported at each field. Discrete levels
+      reflect the fields authors conventionally report, not a sampled grid.</p>
+    <div id="bars"></div>
+  </section>
+
+  <section class="card">
+    <h2>Measurements</h2>
+    <p class="cap">Sort by any column. Every plotted value appears here as text.</p>
+    <div class="tscroll"><table id="tbl">
+      <thead><tr id="thr"></tr></thead><tbody id="tb"></tbody>
+    </table></div>
+    <div class="pager">
+      <button id="prev">Previous</button><button id="next">Next</button>
+      <span class="hint" id="pinfo"></span>
+    </div>
+  </section>
+
+  <footer>
+    <p id="prov"></p>
+    <p>Composition families are assigned by element-fraction rules, not by structural
+      determination; <code>TM-other</code> is a residual category. Consult the
+      accompanying article for the extraction schema, quality-control procedure and
+      the limitations of both.</p>
+    <p id="cite">Dataset and code: ⟨Zenodo DOI⟩ · Article: ⟨citation⟩</p>
+  </footer>
+</div>
+
+<div id="fail" class="err" hidden>
+  <b>Data file not found.</b>
+  <p>This page expects <code>data.js</code> in the same folder. Generate it with
+  <code>CELL&nbsp;G1</code> and place both files together, then reload.</p>
+</div>
+
+</div>
+<div id="tip" role="status" aria-live="polite"></div>
+
+<script src="data.js" onerror="window.__mceNoData=1"></script>
+<script>
+(function(){
+'use strict';
+const D = window.MCE_DATA;
+if(!D){ document.getElementById('fail').hidden=false; return; }
+document.getElementById('app').hidden=false;
+
+const FAM = D.families, PAP = D.papers, DOI = D.dois||[], R = D.rows, M = D.meta||{};
+const I = {}; (D.cols||[]).forEach((c,k)=>I[c]=k);
+const SW = FAM.map((_,i)=>`var(--s${i+1})`);
+const WIN = M.ds_window || [1,20];
+const nf = n => {
+  if(n==null) return '—';
+  const a=Math.abs(n);
+  let s = a>=100 ? n.toFixed(0) : a>=10 ? n.toFixed(1) : n.toFixed(2);
+  if(s.indexOf('.')>=0) s=s.replace(/0+$/,'').replace(/\.$/,'');   // 0.50 → 0.5
+  return s;
+};
+
+document.getElementById('metaNote').textContent = M.note ||
+  'the magnitude of the entropy change is stored.';
+document.getElementById('prov').textContent =
+  `Generated ${M.generated||'—'} from ${M.source_csv||'the final dataset'}. `+
+  `Family assignment: ${M.family_source||'—'}.`+
+  (M.subset ? ` Preview subset: ${Math.round(M.subset.fraction*100)}% of the measurements in each family, `+
+    `drawn at random (seed ${M.subset.seed}); ${R.length.toLocaleString()} of `+
+    `${(M.subset.full_n_rows||0).toLocaleString()} measurements are shown.` : '');
+if(M.subset){ document.getElementById('subsetNote').innerHTML =
+  `<b>Preview release.</b> This page shows a random ${Math.round(M.subset.fraction*100)}% of the measurements `+
+  `in each composition family (${R.length.toLocaleString()} of ${(M.subset.full_n_rows||0).toLocaleString()} measurements). `+
+  `The complete dataset will be released after the accompanying article is published.`; }
+
+/* ── state ─────────────────────────────────────────────────────────── */
+const S = {fam:new Set(), win:false, tc:false, log:true, q:'',
+           sort:{k:I.ds, dir:-1}, page:0, per:50};
+
+/* ── filter row (doubles as the legend: swatch + text label) ───────── */
+const famRow = document.getElementById('famRow');
+const famCount = FAM.map(()=>0);
+R.forEach(r=>famCount[r[I.f]]++);
+FAM.forEach((f,i)=>{
+  const b=document.createElement('button');
+  b.className='chip'; b.setAttribute('aria-pressed','false');
+  b.innerHTML=`<span class="sw" style="background:${SW[i]}"></span>${f}`+
+              `<span class="n">${famCount[i].toLocaleString()}</span>`;
+  b.onclick=()=>{ S.fam.has(i)?S.fam.delete(i):S.fam.add(i);
+    b.setAttribute('aria-pressed',String(S.fam.has(i))); S.page=0; render(); };
+  famRow.appendChild(b);
+});
+const tog=(id,key)=>{const el=document.getElementById(id);
+  el.setAttribute('aria-pressed',String(S[key]));
+  el.onclick=()=>{S[key]=!S[key];el.setAttribute('aria-pressed',String(S[key]));
+    S.page=0;render();};};
+tog('fWin','win'); tog('fTc','tc'); tog('fLog','log');
+let qt; document.getElementById('q').oninput=e=>{
+  clearTimeout(qt); qt=setTimeout(()=>{S.q=e.target.value.trim().toLowerCase();
+    S.page=0;render();},140);};
+
+/* ── filtering ─────────────────────────────────────────────────────── */
+function pass(r){
+  if(S.fam.size && !S.fam.has(r[I.f])) return false;
+  if(S.win){ const v=r[I.ds]; if(v==null||Math.abs(v)<WIN[0]||Math.abs(v)>WIN[1]) return false; }
+  if(S.tc && r[I.tc]==null) return false;
+  if(S.q){ const hay=(r[I.c]+' '+r[I.s]+' '+PAP[r[I.p]]+' '+(DOI[r[I.p]]||'')).toLowerCase();
+    if(hay.indexOf(S.q)<0) return false; }
+  return true;
+}
+
+/* ── tooltip ───────────────────────────────────────────────────────── */
+const tip=document.getElementById('tip');
+function showTip(ev,html){
+  tip.innerHTML=html; tip.style.opacity=1;
+  const b=tip.getBoundingClientRect();
+  let x=ev.clientX+14, y=ev.clientY+14;
+  if(x+b.width>innerWidth-8) x=ev.clientX-b.width-14;
+  if(y+b.height>innerHeight-8) y=ev.clientY-b.height-14;
+  tip.style.left=x+'px'; tip.style.top=y+'px';
+}
+const hideTip=()=>tip.style.opacity=0;
+function rowTip(r){
+  return `<b>${esc(r[I.c]||r[I.s]||'—')}</b><dl>`+
+    `<dt>Family</dt><dd>${esc(FAM[r[I.f]])}</dd>`+
+    `<dt>|ΔS<sub>M</sub>|</dt><dd>${nf(r[I.ds])} J kg⁻¹K⁻¹</dd>`+
+    `<dt>T<sub>C</sub></dt><dd>${nf(r[I.tc])} K</dd>`+
+    `<dt>μ₀ΔH</dt><dd>${nf(r[I.dh])} T</dd>`+
+    (r[I.ord]?`<dt>Order</dt><dd>${esc(r[I.ord])}</dd>`:'')+
+    `</dl>`;
+}
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ── scale helpers ─────────────────────────────────────────────────── */
+function ticks(lo,hi,n){
+  const span=hi-lo; if(!(span>0)) return [lo];
+  const raw=span/n, mag=Math.pow(10,Math.floor(Math.log10(raw)));
+  const st=[1,2,2.5,5,10].map(m=>m*mag).find(s=>s>=raw)||10*mag;
+  const out=[]; for(let v=Math.ceil(lo/st)*st; v<=hi+1e-9; v+=st) out.push(+v.toFixed(10));
+  return out;
+}
+const DEC=[.01,.1,1,10,100,1000];
+
+/* ── scatter ───────────────────────────────────────────────────────── */
+function drawScatter(data){
+  const host=document.getElementById('scatter'); host.innerHTML='';
+  const pts=data.filter(r=>r[I.ds]!=null&&r[I.tc]!=null&&(!S.log||Math.abs(r[I.ds])>0));
+  const cap=document.getElementById('scatCap');
+  const sel=[...S.fam];
+  const overlay = sel.length>=1 && sel.length<=3;
+  cap.innerHTML = pts.length
+    ? `${pts.length.toLocaleString()} of ${data.length.toLocaleString()} filtered rows report both `+
+      `|ΔS<sub>M</sub>| and T<sub>C</sub>; the rest cannot be placed. `+
+      (overlay
+        ? `Families are overlaid because ${sel.length} ${sel.length>1?'are':'is'} selected — at most three `+
+          `hues are shown on one plane so that they stay distinguishable to colour-blind readers.`
+        : `Each panel shows one family in colour against all plotted rows in grey.`)
+    : 'No filtered row reports both quantities.';
+  if(!pts.length) return;
+
+  const xs=pts.map(r=>r[I.tc]), ys=pts.map(r=>Math.abs(r[I.ds]));
+  const x0=Math.min(...xs), x1=Math.max(...xs);
+  const yl=Math.min(...ys), yh=Math.max(...ys);
+  const xlo=Math.max(0,x0-(x1-x0)*.04), xhi=x1+(x1-x0)*.04;
+  const lg=v=>Math.log10(Math.max(v,1e-3));
+  const ylo=S.log?lg(yl)-.08:Math.max(0,yl-(yh-yl)*.05);
+  const yhi=S.log?lg(yh)+.08:yh+(yh-yl)*.05;
+
+  function panel(title,swatch,inPts,W,H,big){
+    const m={t:6,r:8,b:big?34:26,l:big?46:34};
+    const px=v=>m.l+(v-xlo)/(xhi-xlo||1)*(W-m.l-m.r);
+    const py=v=>{const t=S.log?lg(v):v; return H-m.b-(t-ylo)/(yhi-ylo||1)*(H-m.t-m.b);};
+    const yt=S.log?DEC.filter(d=>lg(d)>=ylo-1e-9&&lg(d)<=yhi+1e-9):ticks(ylo,yhi,big?5:3);
+    const xt=ticks(xlo,xhi,big?6:3);
+    let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}: entropy change against transition temperature">`;
+    yt.forEach(v=>{s+=`<line class="gl" x1="${m.l}" y1="${py(v).toFixed(1)}" x2="${W-m.r}" y2="${py(v).toFixed(1)}"/>`
+      +`<text class="${big?'tkL':'tk'}" x="${m.l-5}" y="${(py(v)+3.2).toFixed(1)}" text-anchor="end">${v<1?v:nf(v)}</text>`;});
+    s+=`<line class="ax" x1="${m.l}" y1="${H-m.b}" x2="${W-m.r}" y2="${H-m.b}"/>`;
+    xt.forEach(v=>{s+=`<text class="${big?'tkL':'tk'}" x="${px(v).toFixed(1)}" y="${H-m.b+13}" text-anchor="middle">${nf(v)}</text>`;});
+    // 회색 맥락층 → 해당 family 점. 맥락층은 4,000개 노드를 만들지 않도록
+    // **단일 path** 로 그린다 (작은 정사각 점; 밀도 배경으로는 원과 구별 불가).
+    const rad=big?3.4:2.3;
+    const other=inPts?pts.filter(r=>!inPts.has(r)):[];
+    if(other.length){
+      const h=(rad-.6)*2; let d='';
+      other.forEach(r=>{const X=px(r[I.tc])-h/2, Y=py(Math.abs(r[I.ds]))-h/2;
+        d+=`M${X.toFixed(1)} ${Y.toFixed(1)}h${h.toFixed(1)}v${h.toFixed(1)}h-${h.toFixed(1)}z`;});
+      s+=`<path d="${d}" fill="var(--ctx)"/>`;
+    }
+    (inPts?[...inPts]:pts).forEach(r=>{
+      const col=swatch||SW[r[I.f]];
+      s+=`<circle cx="${px(r[I.tc]).toFixed(1)}" cy="${py(Math.abs(r[I.ds])).toFixed(1)}" r="${rad}" fill="${col}"`+
+         (big?` stroke="var(--surface)" stroke-width="1.4"`:'')+`/>`;});
+    if(big){
+      s+=`<text class="alab" x="${m.l}" y="${H-4}">T<tspan dy="2" font-size="8.5">C</tspan><tspan dy="-2"> (K)</tspan></text>`;
+      s+=`<text class="alab" transform="translate(11,${m.t+4}) rotate(-90)" text-anchor="end">|ΔS<tspan dy="2" font-size="8.5">M</tspan><tspan dy="-2">| (J kg⁻¹K⁻¹)</tspan></text>`;
+    }
+    s+=`<rect class="hit" x="0" y="0" width="${W}" height="${H}"/></svg>`;
+    return {svg:s,px,py,m,W,H};
+  }
+
+  function attach(el,p,set){
+    const arr=set?[...set]:pts;
+    el.addEventListener('pointermove',ev=>{
+      const b=el.querySelector('svg').getBoundingClientRect();
+      const sx=(ev.clientX-b.left)/b.width*p.W, sy=(ev.clientY-b.top)/b.height*p.H;
+      let best=null,bd=1e9;
+      for(const r of arr){
+        const dx=p.px(r[I.tc])-sx, dy=p.py(Math.abs(r[I.ds]))-sy, d=dx*dx+dy*dy;
+        if(d<bd){bd=d;best=r;}
+      }
+      const tol=(22/b.width*p.W)**2;          // 넉넉한 히트 반경 (~22px)
+      if(best&&bd<tol) showTip(ev,rowTip(best)); else hideTip();
+    });
+    el.addEventListener('pointerleave',hideTip);
+  }
+
+  if(overlay){
+    // 겹쳐 그릴 때는 선택된 family 만 각자의 색, 나머지는 회색 맥락층
+    const set=new Set(pts.filter(r=>S.fam.has(r[I.f])));
+    const p=panel('Selected families',null,set,1080,430,true);
+    const d=document.createElement('div');
+    d.innerHTML=p.svg; host.appendChild(d); attach(d,p,set);
+  }else{
+    const g=document.createElement('div'); g.className='facets';
+    FAM.forEach((f,i)=>{
+      const set=new Set(pts.filter(r=>r[I.f]===i));
+      const cell=document.createElement('div'); cell.className='facet';
+      const p=panel(f,SW[i],set,270,168,false);
+      cell.innerHTML=`<h3><span class="sw" style="background:${SW[i]}"></span>${esc(f)}</h3>`+
+        `<p>${set.size.toLocaleString()} plotted</p>`+p.svg;
+      g.appendChild(cell); attach(cell,p,set);
+    });
+    host.appendChild(g);
+    const note=document.createElement('p');
+    note.className='cap'; note.style.margin='11px 0 0';
+    note.innerHTML=`Every panel shares the same axes — horizontal: T<sub>C</sub> (K); `+
+      `vertical: |ΔS<sub>M</sub>| (J kg⁻¹ K⁻¹)${S.log?', log scale':''}.`;
+    host.appendChild(note);
+  }
+}
+
+/* ── field distribution ────────────────────────────────────────────── */
+function drawBars(data){
+  const host=document.getElementById('bars'); host.innerHTML='';
+  const m=new Map();
+  data.forEach(r=>{const v=r[I.dh]; if(v!=null) m.set(v,(m.get(v)||0)+1);});
+  const ks=[...m.keys()].sort((a,b)=>a-b);
+  if(!ks.length){host.innerHTML='<p class="cap">No filtered row reports an applied field.</p>';return;}
+  const W=1080,H=250,pad={t:28,r:8,b:42,l:52};
+  const max=Math.max(...m.values());
+  // 눈금이 최댓값을 덮지 못하면 막대가 그림 영역 위로 삐져나가 캡션을 덮는다.
+  const yt=ticks(0,max,4);
+  const step=yt.length>1?yt[1]-yt[0]:(max||1);
+  while(yt[yt.length-1]<max) yt.push(+(yt[yt.length-1]+step).toFixed(10));
+  const top=yt[yt.length-1]||1;
+  const bw=(W-pad.l-pad.r)/ks.length;
+  const bar=Math.min(46,Math.max(6,bw-8));    // 인접 막대 사이 여백 + 두꺼운 덩어리 방지
+  const py=v=>H-pad.b-(v/top)*(H-pad.t-pad.b);
+  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Measurement count by applied field">`;
+  yt.forEach(v=>{s+=`<line class="gl" x1="${pad.l}" y1="${py(v).toFixed(1)}" x2="${W-pad.r}" y2="${py(v).toFixed(1)}"/>`
+    +`<text class="tkL" x="${pad.l-7}" y="${(py(v)+3.5).toFixed(1)}" text-anchor="end">${v.toLocaleString()}</text>`;});
+  s+=`<line class="ax" x1="${pad.l}" y1="${H-pad.b}" x2="${W-pad.r}" y2="${H-pad.b}"/>`;
+  ks.forEach((k,i)=>{
+    const n=m.get(k), cx=pad.l+bw*i+bw/2, y=py(n), h=H-pad.b-y;
+    // 데이터 끝(위쪽)만 4px 둥글게, 기준선 쪽은 각지게 — 낮은 막대가 알약이 되지 않도록
+    const X=cx-bar/2, hh=Math.max(h,1.5), rr=Math.min(4,bar/2,hh);
+    s+=`<path d="M${X.toFixed(1)} ${(y+hh).toFixed(1)}V${(y+rr).toFixed(1)}`+
+       `q0 ${-rr} ${rr} ${-rr}h${(bar-2*rr).toFixed(1)}q${rr} 0 ${rr} ${rr}`+
+       `V${(y+hh).toFixed(1)}Z" fill="var(--s1)" data-k="${k}" data-n="${n}"/>`;
+    s+=`<text class="blab" x="${cx.toFixed(1)}" y="${(y-6).toFixed(1)}" text-anchor="middle">${n.toLocaleString()}</text>`;
+    s+=`<text class="tkL" x="${cx.toFixed(1)}" y="${H-pad.b+15}" text-anchor="middle">${nf(k)}</text>`;
+  });
+  s+=`<text class="alab" x="${W-pad.r}" y="${H-6}" text-anchor="end">μ₀ΔH (T)</text>`;
+  s+=`<text class="alab" transform="translate(12,${pad.t}) rotate(-90)" text-anchor="end">measurements</text>`;
+  s+=`</svg>`;
+  host.innerHTML=s;
+  host.querySelectorAll('[data-k]').forEach(el=>{
+    el.addEventListener('pointerenter',ev=>showTip(ev,
+      `<b>μ₀ΔH = ${nf(+el.dataset.k)} T</b><dl><dt>Measurements</dt><dd>${(+el.dataset.n).toLocaleString()}</dd></dl>`));
+    el.addEventListener('pointermove',ev=>showTip(ev,
+      `<b>μ₀ΔH = ${nf(+el.dataset.k)} T</b><dl><dt>Measurements</dt><dd>${(+el.dataset.n).toLocaleString()}</dd></dl>`));
+    el.addEventListener('pointerleave',hideTip);
+  });
+}
+
+/* ── table ─────────────────────────────────────────────────────────── */
+const COLS=[
+  {t:'Composition',  k:I.c},
+  {t:'Sample',       k:I.s},
+  {t:'Family',       k:I.f,  fam:true},
+  {t:'|ΔS_M|',       k:I.ds, num:true},
+  {t:'T_C (K)',      k:I.tc, num:true},
+  {t:'μ₀ΔH (T)',     k:I.dh, num:true},
+  {t:'RC',           k:I.rc, num:true},
+  {t:'RC type',      k:I.rct},
+  {t:'T_C type',     k:I.tct},
+  {t:'Order',        k:I.ord},
+  {t:'Regime',       k:I.tcl},
+  {t:'Article',      k:I.p,  doi:true},
+];
+const thr=document.getElementById('thr');
+COLS.forEach(c=>{
+  const th=document.createElement('th'); th.textContent=c.t; th.tabIndex=0;
+  const act=()=>{ if(S.sort.k===c.k) S.sort.dir*=-1; else S.sort={k:c.k,dir:c.num?-1:1};
+    S.page=0; render(); };
+  th.onclick=act; th.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();act();}};
+  thr.appendChild(th);
+});
+function drawTable(data){
+  const {k,dir}=S.sort;
+  const sorted=data.slice().sort((a,b)=>{
+    let x=a[k],y=b[k];
+    if(k===I.f){x=FAM[x];y=FAM[y];} if(k===I.p){x=PAP[x];y=PAP[y];}
+    if(x==null&&y==null) return 0; if(x==null) return 1; if(y==null) return -1;
+    if(typeof x==='number'&&typeof y==='number') return (Math.abs(x)-Math.abs(y))*dir;
+    return String(x).localeCompare(String(y))*dir;
+  });
+  [...thr.children].forEach((th,i)=>{
+    if(COLS[i].k===k) th.setAttribute('aria-sort',dir>0?'ascending':'descending');
+    else th.removeAttribute('aria-sort');
+  });
+  const pages=Math.max(1,Math.ceil(sorted.length/S.per));
+  S.page=Math.min(S.page,pages-1);
+  const slice=sorted.slice(S.page*S.per,(S.page+1)*S.per);
+  const tb=document.getElementById('tb'); tb.innerHTML='';
+  const frag=document.createDocumentFragment();
+  slice.forEach(r=>{
+    const tr=document.createElement('tr');
+    COLS.forEach(c=>{
+      const td=document.createElement('td');
+      if(c.fam){ td.className='f';
+        td.innerHTML=`<span class="sw" style="background:${SW[r[I.f]]}"></span>${esc(FAM[r[I.f]])}`;
+      }else if(c.doi){
+        const d=DOI[r[I.p]]||PAP[r[I.p]];
+        td.innerHTML=d&&d.startsWith('10.')
+          ? `<a href="https://doi.org/${esc(d)}" target="_blank" rel="noopener">${esc(d)}</a>`
+          : esc(PAP[r[I.p]]);
+      }else if(c.num){ td.className='n'; td.textContent=nf(r[c.k]);
+      }else td.textContent=r[c.k]||'—';
+      tr.appendChild(td);
+    });
+    frag.appendChild(tr);
+  });
+  tb.appendChild(frag);
+  document.getElementById('pinfo').textContent =
+    `${(S.page*S.per+1).toLocaleString()}–${Math.min((S.page+1)*S.per,sorted.length).toLocaleString()}`+
+    ` of ${sorted.length.toLocaleString()} · page ${S.page+1} of ${pages}`;
+  document.getElementById('prev').disabled = S.page===0;
+  document.getElementById('next').disabled = S.page>=pages-1;
+}
+document.getElementById('prev').onclick=()=>{S.page--;render();};
+document.getElementById('next').onclick=()=>{S.page++;render();};
+
+/* ── tiles + render ────────────────────────────────────────────────── */
+function drawTiles(data){
+  const pap=new Set(data.map(r=>r[I.p])), fam=new Set(data.map(r=>r[I.f]));
+  const dsv=data.map(r=>r[I.ds]).filter(v=>v!=null).map(Math.abs);
+  const med=dsv.length?dsv.slice().sort((a,b)=>a-b)[Math.floor(dsv.length/2)]:null;
+  const DS='|ΔS<sub>M</sub>|';
+  const T=[['Measurements',data.length.toLocaleString()],
+           ['Articles',pap.size.toLocaleString()],
+           ['Families',String(fam.size)],
+           ['Median '+DS,med==null?'—':nf(med)],
+           ['Max '+DS,dsv.length?nf(Math.max(...dsv)):'—']];
+  document.getElementById('tiles').innerHTML=
+    T.map(([l,v])=>`<div class="tile"><b>${v}</b><span>${l}</span></div>`).join('');
+}
+function render(){
+  const data=R.filter(pass);
+  document.getElementById('count').innerHTML =
+    `${data.length.toLocaleString()} of ${R.length.toLocaleString()} measurements shown`+
+    (S.fam.size?` · ${S.fam.size} famil${S.fam.size>1?'ies':'y'} selected`:'')+
+    (S.win?` · |ΔS<sub>M</sub>| restricted to [${WIN[0]}, ${WIN[1]}]`:'')+
+    (S.tc?' · T<sub>C</sub> required':'');
+  drawTiles(data); drawScatter(data); drawBars(data); drawTable(data);
+}
+render();
+})();
+</script>
+</body>
+</html>
